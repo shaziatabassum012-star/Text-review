@@ -1,0 +1,16 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Keys never belong in this public repository.
+.env
+.env.*
+
+# Papers and generated reviews stay local; manuscripts may be unpublished.
+*.pdf
+/reviews/
+*.review.md
+*.review.json
