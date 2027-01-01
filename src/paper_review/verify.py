@@ -1,11 +1,12 @@
-"""Check every quote in a review against the text of the paper."""
+"""Check the quotes and figure references in a review against the paper."""
 
 import re
 import unicodedata
 from dataclasses import dataclass
 
 from paper_review.extract import Paper, Passage
-from paper_review.schema import SECTIONS, Point, Review
+from paper_review.figures import FigurePages
+from paper_review.schema import SECTIONS, FigureReading, Point, Review
 
 MIN_QUOTE_CHARACTERS = 12
 
@@ -22,6 +23,8 @@ class CheckedPoint:
     point: Point
     quotes: tuple[VerifiedQuote, ...]
     rejected_quotes: tuple[str, ...]
+    figures: tuple[FigureReading, ...] = ()
+    rejected_figures: tuple[FigureReading, ...] = ()
 
     @property
     def supported(self) -> bool:
@@ -46,18 +49,24 @@ class CheckedReview:
         ]
 
 
-def check_review(review: Review, paper: Paper) -> CheckedReview:
+def check_review(review: Review, paper: Paper, figures: FigurePages) -> CheckedReview:
     index = _QuoteIndex(paper.passages)
+    page_texts = {
+        page: normalize(" ".join(p.text for p in paper.passages if p.page == page))
+        for page in figures.shown
+    }
     return CheckedReview(
         review,
         {
-            section: tuple(_check_point(point, index) for point in getattr(review, section))
+            section: tuple(
+                _check_point(point, index, page_texts) for point in getattr(review, section)
+            )
             for section in SECTIONS
         },
     )
 
 
-def _check_point(point: Point, index: "_QuoteIndex") -> CheckedPoint:
+def _check_point(point: Point, index: "_QuoteIndex", page_texts: dict[int, str]) -> CheckedPoint:
     found: list[VerifiedQuote] = []
     rejected: list[str] = []
     for evidence in point.evidence:
@@ -66,7 +75,24 @@ def _check_point(point: Point, index: "_QuoteIndex") -> CheckedPoint:
             found.append(VerifiedQuote(evidence.quote.strip(), passage.id, passage.page))
         else:
             rejected.append(evidence.quote.strip())
-    return CheckedPoint(point, tuple(found), tuple(rejected))
+    readings = {True: [], False: []}
+    for figure in point.figures:
+        readings[_is_on_page(figure, page_texts)].append(figure)
+    return CheckedPoint(
+        point, tuple(found), tuple(rejected), tuple(readings[True]), tuple(readings[False])
+    )
+
+
+def _is_on_page(figure: FigureReading, page_texts: dict[int, str]) -> bool:
+    """Check that the page was shown and names the figure. What was read there is not checked."""
+    label = _normalize_label(figure.label)
+    text = _normalize_label(page_texts.get(figure.page, ""))
+    return bool(label) and bool(re.search(re.escape(label) + r"(?!\d)", text))
+
+
+def _normalize_label(text: str) -> str:
+    """Treat "Figure 3", "Fig. 3" and "Fig 3" as the same."""
+    return re.sub(r"fig(?:ure|\.)?\s?(?=s?\d)", "fig", normalize(text))
 
 
 class _QuoteIndex:

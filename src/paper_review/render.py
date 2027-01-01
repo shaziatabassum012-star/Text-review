@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from paper_review.extract import Paper
+from paper_review.figures import FigurePages
 from paper_review.reviewer import ReviewResult
 from paper_review.verify import CheckedPoint, CheckedReview
 
@@ -17,7 +18,9 @@ HEADINGS = {
 BASIS_LABELS = {"inferred": "reviewer's inference", "not_found": "not found in the text"}
 
 
-def render_markdown(checked: CheckedReview, paper: Paper, result: ReviewResult) -> str:
+def render_markdown(
+    checked: CheckedReview, paper: Paper, figures: FigurePages, result: ReviewResult
+) -> str:
     review = checked.review
     total = sum(len(points) for points in checked.sections.values())
     unsupported = checked.unsupported
@@ -28,11 +31,20 @@ def render_markdown(checked: CheckedReview, paper: Paper, result: ReviewResult) 
         "",
         f"{total - len(unsupported)} of {total} points have a quote that was found in the paper. "
         "A matching quote shows where a point comes from, not that the point is right. "
-        "This is an automated review of the text only; figures were not examined.",
+        "What was read from a figure is not checked, so compare it with the figure yourself.",
+        "",
+        f"Pages examined as images for figures and tables: {_pages(figures.shown)}.",
     ]
+    if figures.left_out:
+        lines += [
+            "",
+            f"Pages with figures or tables left out for size: {_pages(figures.left_out)}.",
+        ]
     if paper.pages_without_text:
-        pages = ", ".join(map(str, paper.pages_without_text))
-        lines += ["", f"No text could be read from these pages: {pages}."]
+        lines += [
+            "",
+            f"No text could be read from these pages: {_pages(paper.pages_without_text)}.",
+        ]
 
     for section, heading in HEADINGS.items():
         lines += ["", f"## {heading}", ""]
@@ -78,9 +90,22 @@ def _render_point(checked: CheckedPoint, prefix: str = "") -> list[str]:
     lines = [heading, f"  {_inline(point.explanation)}"]
     for quote in checked.quotes:
         lines.append(f"  - Page {quote.page} [{quote.passage_id}]: “{_inline(quote.quote)}”")
+    for figure in checked.figures:
+        lines.append(
+            f"  - Seen in {_inline(figure.label)}, page {figure.page}: {_inline(figure.reading)}"
+        )
     for quote in checked.rejected_quotes:
         lines.append(f"  - Quote not found in the paper: “{_inline(quote)}”")
+    for figure in checked.rejected_figures:
+        lines.append(
+            f"  - Figure not found: {_inline(figure.label)}, page {figure.page}: "
+            f"{_inline(figure.reading)}"
+        )
     return lines
+
+
+def _pages(pages: tuple[int, ...]) -> str:
+    return ", ".join(map(str, pages)) or "none"
 
 
 def _inline(text: str) -> str:
@@ -89,12 +114,16 @@ def _inline(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>])", r"\\\1", text)
 
 
-def to_json(checked: CheckedReview, paper: Paper, result: ReviewResult) -> dict[str, Any]:
+def to_json(
+    checked: CheckedReview, paper: Paper, figures: FigurePages, result: ReviewResult
+) -> dict[str, Any]:
     review = checked.review
     return {
         "source": paper.source,
         "page_count": paper.page_count,
         "pages_without_text": list(paper.pages_without_text),
+        "pages_examined_as_images": list(figures.shown),
+        "figure_pages_left_out": list(figures.left_out),
         "model": result.model,
         "paper_title": review.paper_title,
         **{
@@ -107,11 +136,13 @@ def to_json(checked: CheckedReview, paper: Paper, result: ReviewResult) -> dict[
 
 def _point_to_json(checked: CheckedPoint) -> dict[str, Any]:
     return {
-        **checked.point.model_dump(exclude={"evidence"}),
+        **checked.point.model_dump(exclude={"evidence", "figures"}),
         "supported": checked.supported,
         "evidence": [
             {"passage_id": quote.passage_id, "page": quote.page, "quote": quote.quote}
             for quote in checked.quotes
         ],
         "rejected_quotes": list(checked.rejected_quotes),
+        "figures": [figure.model_dump() for figure in checked.figures],
+        "rejected_figures": [figure.model_dump() for figure in checked.rejected_figures],
     }

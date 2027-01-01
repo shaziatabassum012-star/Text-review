@@ -10,6 +10,12 @@ class Evidence(BaseModel):
     quote: str = Field(description="Words copied exactly from that passage, about 5 to 40 words")
 
 
+class FigureReading(BaseModel):
+    label: str = Field(description="The figure or table as the paper names it, such as Fig. 4")
+    page: int = Field(description="Number of the page image it was seen on")
+    reading: str = Field(description="What the figure or table shows, with the values relied on")
+
+
 class Point(BaseModel):
     title: str = Field(description="The point in a few words")
     explanation: str = Field(
@@ -24,6 +30,9 @@ class Point(BaseModel):
         )
     )
     evidence: list[Evidence] = Field(description="One to three quotes that support the point")
+    figures: list[FigureReading] = Field(
+        description="What was seen in a figure or table, if the point rests on it; otherwise empty"
+    )
 
 
 class Weakness(Point):

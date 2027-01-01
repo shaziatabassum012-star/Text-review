@@ -1,7 +1,8 @@
 import pytest
 
 from paper_review.extract import Paper, Passage
-from paper_review.schema import Evidence, Point, Recommendation, Review
+from paper_review.figures import FigurePages, PageImage
+from paper_review.schema import Evidence, FigureReading, Point, Recommendation, Review
 from paper_review.verify import check_review
 
 PAPER = Paper(
@@ -14,17 +15,26 @@ PAPER = Paper(
             1,
             "first dose. The well-\u00adknown effect was \ufb01rst seen at \u22120.5 mmol.",
         ),
-        Passage("p2-1", 2, "The groups differed (p < 0.05). Of 112 patients enrolled, 9 died."),
+        Passage(
+            "p2-1",
+            2,
+            "The groups differed (p < 0.05). Of 112 patients enrolled, 9 died. "
+            "Figure 12. Deaths by arm. Fig. 3. Dose.",
+        ),
     ),
 )
 
 
-def check(quote, passage_id="p1-1"):
+FIGURES = FigurePages(images=(PageImage(2, b""),))
+
+
+def check(quote, passage_id="p1-1", figures=()):
     point = Point(
         title="t",
         explanation="e",
         basis="stated",
         evidence=[Evidence(passage_id=passage_id, quote=quote)],
+        figures=list(figures),
     )
     review = Review(
         paper_title="t",
@@ -35,7 +45,7 @@ def check(quote, passage_id="p1-1"):
         statistics_checks=[],
         recommendation=Recommendation(decision="accept", confidence="low", rationale="r"),
     )
-    return check_review(review, PAPER).sections["summary"][0]
+    return check_review(review, PAPER, FIGURES).sections["summary"][0]
 
 
 @pytest.mark.parametrize(
@@ -74,3 +84,29 @@ def test_altered_or_trivial_quotes_are_rejected(quote):
     checked = check(quote)
     assert not checked.supported
     assert checked.rejected_quotes == (quote,)
+
+
+@pytest.mark.parametrize(
+    ("label", "page", "found"),
+    [
+        ("Fig. 12", 2, True),
+        ("Figure 3", 2, True),
+        ("Fig 3", 2, True),
+        ("Fig. 1", 2, False),  # only Figure 12 is there
+        ("Fig. 4", 2, False),
+        ("Fig. 3", 1, False),  # page 1 was not shown
+        ("", 2, False),
+    ],
+)
+def test_figure_must_be_on_a_page_that_was_shown(label, page, found):
+    reading = FigureReading(label=label, page=page, reading="r")
+    checked = check("Of 112 patients enrolled", figures=[reading])
+    assert bool(checked.figures) is found
+    assert bool(checked.rejected_figures) is not found
+
+
+def test_figure_alone_does_not_support_a_point():
+    checked = check(
+        "made up words here", figures=[FigureReading(label="Fig. 3", page=2, reading="r")]
+    )
+    assert not checked.supported
