@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "anthropic>=2.25,<3",
+    "fonttools>=4",  # pypdf needs it to read some fonts, and floods the terminal without it
     "pydantic>=2",
     "pypdf>=7,<8",
 ]
